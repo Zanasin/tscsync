@@ -838,8 +838,13 @@ static BOOLEAN bump_bsp(EFI_MP_SERVICES_PROTOCOL *mp, UINTN ref_idx)
 	BOOLEAN ok = FALSE;
 	UINTN iters = 0;
 	const CHAR16 *note = u"";
+	UINT64 apic_id = 0;
+	EFI_PROCESSOR_INFORMATION info;
 
 	ZeroMem(&r, sizeof(r));
+	ZeroMem(&info, sizeof(info));
+	if (!EFI_ERROR(uefi_call_wrapper(mp->GetProcessorInfo, 3, mp, ref_idx, &info)))
+		apic_id = info.ProcessorId;
 	if (!start_session(mp, ref_idx))
 		return FALSE;
 	old_tpl = uefi_call_wrapper(BS->RaiseTPL, 1, TPL_HIGH_LEVEL);
@@ -895,7 +900,7 @@ static BOOLEAN bump_bsp(EFI_MP_SERVICES_PROTOCOL *mp, UINTN ref_idx)
 			note = u"did not converge";
 	}
 	uefi_call_wrapper(BS->RestoreTPL, 1, old_tpl);
-	print_line(ref_idx, 0, u"bsp vs cpu", off0, &r, iters, ok, note);
+	print_line(ref_idx, apic_id, u"bsp vs cpu", off0, &r, iters, ok, note);
 	end_session(ref_idx);
 	return ok;
 }
