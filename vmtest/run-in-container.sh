@@ -73,8 +73,40 @@ boot_vm() {	# $1 = label, $2 = kvm (default) or tcg
 		-drive format=raw,file="$T/esp.img" \
 		-nographic -no-reboot -monitor none -serial stdio 2>&1 |
 		tr -d '\r' | sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' |
+		tee "$T/last.out" |
 		grep -E 'GRUB:|tscsync|Failed|not a driver|TEST BUILD|cpu:|processors:|survey|verify|AP pass|APs vs|moving BSP|bsp vs|cpu +[0-9]+ apic|ok, |RESULT|error|refused|skipped|disabling|qemu-system| ms\)|total|busy' || true
 	echo "(VM exit status: ${PIPESTATUS[0]})"
+}
+
+die() {	# "$@" = message
+	echo "FAIL: $*" >&2
+	exit 1
+}
+
+# Survey / AP-pass / verify lines print each AP's ProcessorId. When the BSP
+# is moved, the "bsp vs cpu N" line must print that same id for N, not 0.
+check_bsp_line_apic() {	# $1 = label
+	local line cpu apic survey_apic
+
+	if ! grep -qE 'cpu +[0-9]+ apic +[0-9]+:' "$T/last.out"; then
+		die "$1: survey / AP lines missing APIC ids"
+	fi
+	line=$(grep -E 'bsp vs cpu +[0-9]+ apic +[0-9]+:' "$T/last.out" | tail -n1 || true)
+	if [ -z "$line" ]; then
+		die "$1: missing bsp vs cpu line"
+	fi
+	cpu=$(sed -n 's/.*bsp vs cpu *\([0-9][0-9]*\) apic *\([0-9][0-9]*\).*/\1/p' <<<"$line")
+	apic=$(sed -n 's/.*bsp vs cpu *\([0-9][0-9]*\) apic *\([0-9][0-9]*\).*/\2/p' <<<"$line")
+	survey_apic=$(sed -n "s/.* cpu *${cpu} apic *\\([0-9][0-9]*\\):.*/\\1/p" "$T/last.out" | head -n1)
+	if [ -z "$cpu" ] || [ -z "$apic" ] || [ -z "$survey_apic" ]; then
+		die "$1: could not parse APIC ids from report"
+	fi
+	if [ "$apic" != "$survey_apic" ]; then
+		die "$1: bsp vs cpu $cpu printed apic $apic, survey has $survey_apic"
+	fi
+	if ! grep -q 'RESULT: all APs in sync' "$T/last.out"; then
+		die "$1: expected RESULT: all APs in sync"
+	fi
 }
 
 echo "### 1. production build, mode=measure (read-only)"
@@ -94,6 +126,7 @@ echo "### 3. test build: BSP set back by the Legion's warp (real pattern), then 
 make_disk "$W/build/tscsync-test.efi"
 set_env tscsync_enable=1 tscsync_mode=mode=sync tscsync_pending=0
 boot_vm "TEST BSP-behind, sync" kvm-pinned
+check_bsp_line_apic "TEST BSP-behind, sync"
 
 echo "### 3b. test build: every AP set back instead, then sync + verify"
 set_env tscsync_enable=1 "tscsync_mode=mode=sync test=ap-behind" tscsync_pending=0
@@ -102,6 +135,7 @@ boot_vm "TEST AP-behind, sync" kvm-pinned
 echo "### 3c. test build: odd APs ahead of the BSP, even APs behind (mixed pattern)"
 set_env tscsync_enable=1 "tscsync_mode=mode=sync test=mixed" tscsync_pending=0
 boot_vm "TEST mixed, sync" kvm-pinned
+check_bsp_line_apic "TEST mixed, sync"
 
 echo "### 4. hang guard: previous boot left pending=1 (tscsync.efi never returned)"
 make_disk "$W/build/tscsync.efi"
@@ -172,6 +206,7 @@ linux_booted
 echo "### 7. systemd-boot, test driver: BSP set back by the Legion's warp, then sync + verify"
 make_sdboot_disk "$W/build/tscsync-test-driver.efi" "mode=sync"
 boot_vm "systemd-boot: TEST BSP-behind, sync" kvm-pinned
+check_bsp_line_apic "systemd-boot: TEST BSP-behind, sync"
 state
 
 echo "### 8. systemd-boot hang guard: pending left by the last boot (the driver never returned)"
