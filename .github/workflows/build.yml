@@ -14,7 +14,7 @@ jobs:
           objdump -p build/tscsync.efi | grep -q 'EFI application'
           objdump -p build/tscsync-driver.efi | grep -q 'EFI boot service driver'
       - name: Check shell scripts
-        run: for f in scripts/*.sh scripts/tscsync-status boot/tscsync-report tools/idle-bench.sh vmtest/*.sh; do bash -n "$f"; done
+        run: for f in scripts/*.sh scripts/tscsync-status boot/tscsync-report boot/tscsync-hibernate tools/idle-bench.sh vmtest/*.sh; do bash -n "$f"; done
       - uses: actions/upload-artifact@v4
         with:
           name: tscsync-efi-unsigned

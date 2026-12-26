@@ -25,10 +25,12 @@
 #   rEFInd:        <refind-dir>/drivers_x64/tscsyncx64.efi
 #                  <ESP>/EFI/tscsync/options       "mode=measure exit=success" (+ optional display tokens)
 #   all:          /usr/local/libexec/tscsync-report     clears the hang guard after boot
+#                  /usr/local/libexec/tscsync-hibernate  the same after hibernation
 #                  /usr/local/bin/tscsync-status         status command
 #                  /etc/systemd/system/tscsync-report.service
 #                    (RequiresMountsFor= set to the hang-guard filesystem:
 #                     grubenv's mount for GRUB, or the ESP for drivers)
+#                  /etc/systemd/system/tscsync-hibernate.service
 #                  /etc/tscsync.conf                     paths detected here
 # It does not modify grub.cfg, loader.conf, refind.conf, boot entries, the
 # kernel command line, or firmware settings.
@@ -298,6 +300,7 @@ EOF
 fi
 install -m 0644 "$tmp/tscsync.conf" /etc/tscsync.conf
 install -D -m 0755 boot/tscsync-report /usr/local/libexec/tscsync-report
+install -m 0755 boot/tscsync-hibernate /usr/local/libexec/tscsync-hibernate
 install -m 0755 scripts/tscsync-status /usr/local/bin/tscsync-status
 # Hang guard lives on grubenv (GRUB) or EFI/tscsync on the ESP (drivers).
 # Hardcoding /boot breaks installs whose ESP is /boot/efi or /efi.
@@ -309,11 +312,13 @@ fi
 [ -n "$REQUIRES_MOUNTS" ] || die "cannot find the mount point for the hang guard"
 sed "s|@REQUIRES_MOUNTS@|$REQUIRES_MOUNTS|" boot/tscsync-report.service.in >"$tmp/tscsync-report.service"
 install -m 0644 "$tmp/tscsync-report.service" /etc/systemd/system/tscsync-report.service
+install -m 0644 boot/tscsync-hibernate.service /etc/systemd/system/tscsync-hibernate.service
 command -v restorecon >/dev/null && restorecon -F ${CUSTOM:+"$CUSTOM"} /etc/tscsync.conf \
-	/usr/local/libexec/tscsync-report /usr/local/bin/tscsync-status \
-	/etc/systemd/system/tscsync-report.service 2>/dev/null || true
+	/usr/local/libexec/tscsync-report /usr/local/libexec/tscsync-hibernate \
+	/usr/local/bin/tscsync-status /etc/systemd/system/tscsync-report.service \
+	/etc/systemd/system/tscsync-hibernate.service 2>/dev/null || true
 systemctl daemon-reload
-systemctl reenable tscsync-report.service
+systemctl reenable tscsync-report.service tscsync-hibernate.service
 
 note "enabling: $MODE"
 if [ "$LOADER" = grub ]; then

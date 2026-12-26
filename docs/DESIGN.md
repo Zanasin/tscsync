@@ -148,6 +148,19 @@ measures it with the BSP's TSC, which tscsync moves forward.
   unit to the filesystem that holds the hang guard (grubenv for GRUB, or
   the ESP for systemd-boot / rEFInd) so a separate ESP mount such as
   `/boot/efi` is ready before the clear runs.
+- Hibernation: a resume goes through the firmware and boot loader, so tscsync
+  runs and moves the hang guard up one stage, but the restored system never
+  starts `tscsync-report.service` again. Until this was handled, three resumes
+  in a row disabled tscsync at the next boot (#16).
+  `tscsync-hibernate.service` is started before `hibernate`, `hybrid-sleep`
+  and `suspend-then-hibernate`, and stopped after resume, when it runs
+  `tscsync-report`. The driver changes files on the ESP while the hibernated
+  kernel still has it mounted, which leaves that kernel with a stale FAT, so
+  the ESP is unmounted first and mounted again after. If it is in use and
+  cannot be unmounted, the guard is left alone: better a resume counted as a
+  failed boot than a write to a stale FAT. GRUB only rewrites the data of
+  grubenv in place, so there the cached file is dropped instead. A resume that
+  fails still counts, as it should.
 - systemd-boot has no hook like `custom.cfg`, but before its menu it loads
   every `\EFI\systemd\drivers\*x64.efi` that is a boot-services driver, and
   unloads one that returns `EFI_ABORTED` without logging an error. The same
@@ -209,6 +222,11 @@ not open to everyone, rootless podman is passed `--group-add keep-groups`
   it the same way), with and without `exit=success`;
 - two copies in one boot (shell-loaded copy, then systemd-boot's): only the
   first runs.
+
+`vmtest/run.sh --hibernate` (opt-in, it adds a kernel to the image) boots a
+small Linux guest that hibernates and resumes four times in a row, through
+systemd-boot and through GRUB, with and without `tscsync-hibernate`, then
+checks whether a normal boot still runs tscsync.
 
 KVM's TSC writes jitter by 50–200 cycles, so the test build uses looser
 tolerances (±50-cycle target, 30 iterations); with a looser ±100 target,

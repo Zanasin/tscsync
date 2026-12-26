@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# On top of vmtest/Containerfile: a Linux guest that can hibernate.
+FROM localhost/tscsync-vmtest
+RUN dnf -y install --setopt=install_weak_deps=False kernel-core kernel-modules-core \
+	kmod cpio util-linux e2fsprogs && dnf clean all

@@ -1,0 +1,51 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: MIT
+# /init of the hibernation test guest (see run-in-container.sh). The whole
+# system lives in the initramfs, so a resume restores this very script.
+export PATH=/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t tmpfs run /run
+exec >/dev/console 2>&1
+arg() { sed -n "s/.*test_$1=\([^ ]*\).*/\1/p" /proc/cmdline; }
+say() { echo "GUEST: $*"; }
+off() { sync; echo o >/proc/sysrq-trigger; sleep 60; }
+
+for m in fat vfat nls_cp437 nls_ascii nls_iso8859-1 nls_utf8 ext4; do modprobe -q "$m"; done
+for _ in $(seq 100); do
+	swap=$(blkid -L testswap) && esp=$(blkid -U 1234-ABCD) && break
+	sleep 0.1
+done
+mkdir -p /dev/disk/by-uuid
+ln -s "$esp" /dev/disk/by-uuid/1234-ABCD
+
+# Resumes and does not come back if there is a hibernation image.
+lsblk -dnro MAJ:MIN "$swap" >/sys/power/resume
+say "fresh boot"
+
+boot=$(blkid -L testboot) && mount "$boot" /boot
+mkdir -p /boot/efi
+mount /boot/efi
+swapon "$swap"
+/opt/tscsync-report >/dev/null		# tscsync-report.service at boot
+[ "$(arg cycles)" = 0 ] && off
+
+echo shutdown >/sys/power/disk
+# "busy": something keeps the ESP from being unmounted.
+[ "$(arg mode)" = busy ] && exec 9</boot/efi/EFI/tscsync/options
+for i in $(seq "$(arg cycles)"); do
+	case "$(arg mode)" in fixed | busy) /opt/tscsync-hibernate pre ;; esac
+	sync
+	echo disk >/sys/power/state || say "FAIL hibernate"
+	case "$(arg mode)" in
+	fixed | busy) /opt/tscsync-hibernate post ;;
+	report-only) /opt/tscsync-report >/dev/null ;;
+	esac
+	sync
+	say "resumed $i"
+	# The next power-on must find what was written, as with a sudden power cut.
+	[ "$i" = "$(arg cycles)" ] || sleep 1
+done
+exec 9<&-
+off
