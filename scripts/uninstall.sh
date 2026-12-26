@@ -22,8 +22,9 @@ else
 	"$EDITENV" "$GRUBENV" unset tscsync_enable tscsync_mode tscsync_pending
 	rm -rf "$ESP/EFI/tscsync"
 fi
-systemctl disable tscsync-report.service 2>/dev/null || true
-rm -f /etc/systemd/system/tscsync-report.service /usr/local/libexec/tscsync-report \
+systemctl disable tscsync-report.service tscsync-hibernate.service 2>/dev/null || true
+rm -f /etc/systemd/system/tscsync-report.service /etc/systemd/system/tscsync-hibernate.service \
+	/usr/local/libexec/tscsync-report /usr/local/libexec/tscsync-hibernate \
 	/usr/local/bin/tscsync-status /etc/tscsync.conf
 systemctl daemon-reload
 echo "tscsync removed. The next boot is exactly as before installation."

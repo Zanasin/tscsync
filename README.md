@@ -213,6 +213,14 @@ and kept the TSC on 10 of 10 resumes on that Legion 7, where it works. Avoid
 `tsc=reliable` as a workaround: it also skips the check at boot, so a failed
 sync would go unnoticed.
 
+Hibernation (S4) is different: resuming is a full boot, so tscsync does run.
+`tscsync-hibernate.service` unmounts the EFI system partition before
+hibernating (systemd-boot and rEFInd), mounts it again after resume, and
+clears the hang guard, so that resumes don't count as boots that never reached
+Linux (#16). It works through systemd (`systemctl hibernate`, or your
+desktop). A script that writes to `/sys/power/state` itself has to run
+`/usr/local/libexec/tscsync-hibernate pre` before and `... post` after.
+
 ## If Linux still drops the TSC
 
 The `verdict` line of `tscsync-status` says which kernel check dropped it.

@@ -1,0 +1,77 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: MIT
+# Keeps hibernation from tripping the hang guard. Run as root by
+# tscsync-hibernate.service: "pre" before hibernating, "post" after resuming.
+#
+# Resuming is a full firmware boot, so tscsync runs and counts it as a boot
+# that has not reached Linux yet. The restored system never starts
+# tscsync-report.service again, so without this three resumes in a row look
+# like three failed boots, and the next boot turns tscsync off.
+#
+# With systemd-boot and rEFInd the driver keeps the guard in files on the ESP,
+# which it changes behind the back of the hibernated kernel. A FAT filesystem
+# that stays mounted across that is stale after resume: new files are missing,
+# and writing to it can corrupt it. So the ESP is unmounted before hibernating
+# and mounted again afterwards.
+# GRUB only rewrites the data of grubenv in place, so there it is enough to
+# drop the cached copy of that file.
+#
+# Always exits 0: a failed "pre" must not keep systemd from running "post".
+set -u
+
+# shellcheck source=/dev/null
+. /etc/tscsync.conf || exit 0
+REPORT=$(dirname "$(readlink -f "$0")")/tscsync-report
+
+warn() { echo "tscsync-hibernate: $*" >&2; }
+
+# Mounted anywhere, including other mount namespaces?
+esp_mounted() {
+	local id
+	id=$(lsblk -dnro MAJ:MIN "$ESP_DEV" 2>/dev/null) && [ -n "$id" ] || return 1
+	cat /proc/[0-9]*/mountinfo 2>/dev/null | awk -v id="$id" '$3 == id { f = 1 } END { exit !f }'
+}
+
+esp_unmount() {
+	esp_mounted || return 0
+	umount "$ESP" && ! esp_mounted
+}
+
+esp_mount() {
+	# The unit also covers an ESP that is not in fstab (gpt-auto-generator).
+	systemctl start "$(systemd-escape -p --suffix=mount "$ESP")" 2>/dev/null
+	mountpoint -q "$ESP" || mount "$ESP"
+}
+
+case "${1:-}" in
+pre | post) ;;
+*) echo "usage: $0 pre|post" >&2; exit 2 ;;
+esac
+
+if [ "${LOADER:-grub}" = grub ]; then
+	if [ "$1" = post ]; then
+		sync "$GRUBENV"
+		dd if="$GRUBENV" iflag=nocache count=0 status=none
+		"$REPORT" >/dev/null
+	fi
+	exit 0
+fi
+
+ESP_DEV=/dev/disk/by-uuid/$ESP_UUID
+if [ "$1" = pre ]; then
+	esp_unmount || warn "cannot unmount $ESP (in use?); this resume will count as a boot that did not reach Linux"
+	exit 0
+fi
+
+# Still mounted: "pre" failed. Try again, but never write to a stale mount.
+if ! esp_unmount; then
+	warn "$ESP stayed mounted while hibernated; not clearing the hang guard. Unmount and mount it again before writing to it"
+	exit 0
+fi
+blockdev --flushbufs "$ESP_DEV"
+if esp_mount; then
+	"$REPORT" >/dev/null
+else
+	warn "cannot mount $ESP again; the hang guard is not cleared"
+fi
+exit 0

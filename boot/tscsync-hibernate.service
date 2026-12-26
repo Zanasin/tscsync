@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Keep hibernation from tripping the tscsync hang guard
+# Started before the system hibernates; stopped, which runs "post", once it has
+# resumed and the sleep target is no longer needed. Plain suspend is left
+# alone: it does not go through the boot loader.
+Before=systemd-hibernate.service systemd-hybrid-sleep.service systemd-suspend-then-hibernate.service
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/tscsync-hibernate pre
+ExecStop=/usr/local/libexec/tscsync-hibernate post
+TimeoutStartSec=30
+
+[Install]
+WantedBy=hibernate.target hybrid-sleep.target suspend-then-hibernate.target

@@ -10,6 +10,8 @@
 #
 #   vmtest/run.sh                 default unsigned-OVMF suite
 #   vmtest/run.sh --secure-boot   opt-in SB smokes (see vmtest/README-secboot.md)
+#   vmtest/run.sh --hibernate     opt-in: a Linux guest hibernates and resumes
+#                                 (adds a kernel to the image, about 200 MB)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -28,5 +30,13 @@ esac
 
 make -C "$here" all test >/dev/null
 $podman build -q -t localhost/tscsync-vmtest -f "$here/vmtest/Containerfile" "$here/vmtest"
-$podman run --rm --device /dev/kvm $keep_groups --security-opt label=disable \
-	-v "$here:/work:ro" localhost/tscsync-vmtest bash /work/vmtest/run-in-container.sh
+if [ "${1:-}" != "--hibernate" ]; then
+	$podman run --rm --device /dev/kvm $keep_groups --security-opt label=disable \
+		-v "$here:/work:ro" localhost/tscsync-vmtest bash /work/vmtest/run-in-container.sh
+else
+	$podman build -q -t localhost/tscsync-vmtest-hibernate \
+		-f "$here/vmtest/hibernate/Containerfile" "$here/vmtest/hibernate"
+	$podman run --rm --device /dev/kvm $keep_groups --security-opt label=disable \
+		-v "$here:/work:ro" localhost/tscsync-vmtest-hibernate \
+		bash /work/vmtest/hibernate/run-in-container.sh
+fi
