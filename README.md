@@ -177,8 +177,9 @@ Linux still drops the TSC, see [below](#if-linux-still-drops-the-tsc).
 
 ## Recovery
 
-- If a boot hangs in tscsync (the text stops for 30 s), hold power for 10 s
-  and power on again. The hang guard skips tscsync and disables it.
+- If a boot hangs in tscsync (the text stops for 30 s; with `--quiet`, nothing
+  happens for 30 s before the boot menu), hold power for 10 s and power on
+  again. The hang guard skips tscsync and disables it.
 - For anything else odd, run `sudo scripts/set-mode.sh off` or
   `sudo scripts/uninstall.sh`.
 - If the boot loader itself becomes unusable (it shouldn't), boot a live USB

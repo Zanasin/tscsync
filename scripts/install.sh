@@ -23,6 +23,7 @@
 #   GRUB:          <ESP>/EFI/tscsync/tscsync.efi
 #                  <grub-dir>/custom.cfg           sourced by grub.cfg (41_custom)
 #                  grubenv: tscsync_enable=1 tscsync_mode=mode=measure tscsync_pending=0
+#                  (+ optional display tokens in tscsync_mode)
 #   systemd-boot:  <ESP>/EFI/systemd/drivers/tscsyncx64.efi
 #                  <ESP>/EFI/tscsync/options       "mode=measure" (+ optional display tokens)
 #   rEFInd:        <refind-dir>/drivers_x64/tscsyncx64.efi

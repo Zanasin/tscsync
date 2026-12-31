@@ -90,6 +90,10 @@ echo "### 2. production build, mode=sync (VM TSCs already in sync: expect no wri
 set_env tscsync_pending=0 tscsync_mode=mode=sync
 boot_vm "production tscsync.efi, sync"
 
+echo "### 2b. GRUB, quiet (expect only the GRUB: lines, after pending=2)"
+set_env tscsync_pending=0 "tscsync_mode=mode=sync output=quiet"
+boot_vm "production tscsync.efi, quiet"
+
 echo "### 3. test build: BSP set back by the Legion's warp (real pattern), then sync + verify"
 make_disk "$W/build/tscsync-test.efi"
 set_env tscsync_enable=1 tscsync_mode=mode=sync tscsync_pending=0
@@ -258,7 +262,7 @@ make_shell_disk 'load \\EFI\\refind\\drivers_x64\\tscsyncx64.efi\r\n\\EFI\\syste
 shell_boot "shell load, then systemd-boot"
 state
 
-echo "### 13. the saved report is as long with output=quiet as without (DataSize; expect about the same)"
+echo "### 13. the saved report is about as long with output=quiet as without (DataSize)"
 for o in "mode=measure" "mode=measure output=quiet"; do
 	make_shell_disk 'load \\EFI\\refind\\drivers_x64\\tscsyncx64.efi\r\ndmpstore TscSyncResult -guid 950a48f2-b67d-4798-a024-88b7bf386000\r\nreset -s\r\n' "$o"
 	shell_boot "shell load, report size, $o"

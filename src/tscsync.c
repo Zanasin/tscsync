@@ -1498,7 +1498,7 @@ result:
 		       u"RESULT: some APs out of sync (Linux will fall back to HPET)\n");
 done:
 	if (quiet) {
-		quiet = FALSE;
+		quiet = FALSE;	/* for the warning, its pause and save_report errors */
 		if (bad)
 			Print(u"tscsync: CPU clocks may be out of sync; run tscsync-status\n");
 		else
