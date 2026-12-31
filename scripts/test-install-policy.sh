@@ -1,6 +1,7 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: MIT
-# Layer A: unit tests for loader detect + signing key pick (no root, no ESP writes).
+# Layer A: unit tests for loader detect, signing key pick and the options line
+# install.sh writes (no root, no ESP writes).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 pass() { echo "ok - $*"; }
@@ -221,6 +222,33 @@ case_sign_sb_off() {
 	[ -n "$KEY" ]
 }
 run "sign: SB off accepts first existing key" case_sign_sb_off
+
+# --- options line: tscsync_install_mode OLD RESET QUIET ---
+mode_is() {	# $1 = expected line, then the arguments
+	local want=$1 got
+	shift
+	got=$(tscsync_install_mode "$@")
+	[ "$got" = "$want" ] || { echo "  want '$want', got '$got'" >&2; return 1; }
+}
+run "mode: first install is measure, not quiet" \
+	mode_is "mode=measure" "" 0 ""
+run "mode: first install with --quiet" \
+	mode_is "mode=measure output=quiet" "" 0 on
+run "mode: reinstall keeps sync and output=quiet" \
+	mode_is "mode=sync allow=any-cpu output=quiet color=off" \
+	"mode=sync allow=any-cpu output=quiet color=off" 0 ""
+run "mode: reinstall with --quiet adds it to the kept options" \
+	mode_is "mode=sync layout=wide output=quiet" "mode=sync layout=wide" 0 on
+run "mode: --quiet twice is stored once" \
+	mode_is "mode=sync output=quiet color=off" "mode=sync output=quiet color=off" 0 on
+run "mode: reinstall with --no-quiet clears only output=quiet" \
+	mode_is "mode=sync color=off" "mode=sync output=quiet color=off" 0 off
+run "mode: --measure resets everything" \
+	mode_is "mode=measure" "mode=sync output=quiet" 1 ""
+run "mode: --measure --quiet" \
+	mode_is "mode=measure output=quiet" "mode=sync layout=wide" 1 on
+run "mode: an unknown line is not kept" \
+	mode_is "mode=measure" "mode=sync output=loud" 0 ""
 
 if [ "$failures" -ne 0 ]; then
 	echo "$failures test(s) failed" >&2

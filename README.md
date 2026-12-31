@@ -164,21 +164,22 @@ Linux still drops the TSC, see [below](#if-linux-still-drops-the-tsc).
 
 | Command | What it does |
 |---|---|
-| `sudo scripts/install.sh [--measure]` | Detects the loader (BootCurrent/LoaderInfo, else grub.cfg, else a rEFInd install), the ESP and an *enrolled* signing key; installs in measure mode; reinstall keeps the current mode unless `--measure` |
-| `sudo scripts/set-mode.sh measure\|sync\|off [--any-cpu] [--no-exit-success\|--exit-success] [--no-wide\|--wide] [--no-pause\|--pause=key\|--pause=N[s]] [--color\|--no-color]` | Switches mode for the next boot. Defaults are listed first in each group. `--wide` packs per-AP results across the console (the saved report keeps full lines); `--pause=N` waits up to N seconds (1-60, any key continues) before returning to the boot loader, and `--pause=key` waits for a key (systemd-boot and rEFInd only); colors are on by default (`--no-color` to disable). Non-defaults are kept across later changes |
+| `sudo scripts/install.sh [--measure] [--no-quiet\|--quiet]` | Detects the loader (BootCurrent/LoaderInfo, else grub.cfg, else a rEFInd install), the ESP and an *enrolled* signing key; installs in measure mode; reinstall keeps the current mode unless `--measure`; `--quiet` as for `set-mode.sh` |
+| `sudo scripts/set-mode.sh measure\|sync\|off [--any-cpu] [--no-exit-success\|--exit-success] [--no-wide\|--wide] [--no-pause\|--pause=key\|--pause=N[s]] [--color\|--no-color] [--no-quiet\|--quiet]` | Switches mode for the next boot. Defaults are listed first in each group. `--wide` packs per-AP results across the console (the saved report keeps full lines); `--pause=N` waits up to N seconds (1-60, any key continues) before returning to the boot loader, and `--pause=key` waits for a key (systemd-boot and rEFInd only); colors are on by default (`--no-color` to disable); `--quiet` prints nothing at boot (and skips the pause) when all CPUs are in sync, and one line when they may not be. Non-defaults are kept across later changes |
 | `tscsync-status` | Clocksource, kernel TSC messages with a one-line verdict on why the TSC was kept or dropped, and this boot's tscsync report |
 | `sudo scripts/uninstall.sh` | Removes everything |
 | `build/tscprobe` | Live per-core TSC offsets from Linux (read-only) |
 | `sudo tools/idle-bench.sh 300` | Idle temperature, sleep states and CPU power, for before/after comparisons |
-| `make check` | Fast installer policy tests (loader detect + signing key pick; synthetic keys) |
+| `make check` | Fast installer policy tests (loader detect, signing key pick with synthetic keys, options line) |
 | `sudo make check-host` | Read-only host smoke against real BootCurrent / sbctl+DKMS keys (no ESP writes) |
 | `vmtest/run.sh` | QEMU/OVMF VM suite via podman (needs `/dev/kvm`; where it is group-only, membership in the `kvm` group) |
 | `make vmtest-secboot` | Opt-in Secure Boot OVMF smokes (heavy; needs CODE + sbsign/virt-fw-vars — see `vmtest/README-secboot.md`) |
 
 ## Recovery
 
-- If a boot hangs in tscsync (the text stops for 30 s), hold power for 10 s
-  and power on again. The hang guard skips tscsync and disables it.
+- If a boot hangs in tscsync (the text stops for 30 s; with `--quiet`, nothing
+  happens for 30 s before the boot menu), hold power for 10 s and power on
+  again. The hang guard skips tscsync and disables it.
 - For anything else odd, run `sudo scripts/set-mode.sh off` or
   `sudo scripts/uninstall.sh`.
 - If the boot loader itself becomes unusable (it shouldn't), boot a live USB

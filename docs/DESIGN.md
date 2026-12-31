@@ -181,6 +181,10 @@ measures it with the BSP's TSC, which tscsync moves forward.
   Linux stays plain text.
   Status tokens use light green / yellow / light red; phase headers cyan;
   informational asides light blue; the banner bright white.
+  `output=quiet` hides all of the above on the console: nothing is printed
+  (and `pause=` is skipped) when every AP ends in sync, and one line pointing
+  to `tscsync-status` when not, including `UNSURE`. Hang-guard messages are
+  still shown, and the report is unchanged.
 - Two copies in one boot: rEFInd chaining to systemd-boot, for example, would
   start the driver twice, and the second copy would find the first one's
   `pending` file and switch tscsync off. So before anything else, every copy
@@ -208,7 +212,9 @@ not open to everyone, rootless podman is passed `--group-add keep-groups`
 - the driver's exit status as rEFInd sees it (the UEFI shell's `load` reports
   it the same way), with and without `exit=success`;
 - two copies in one boot (shell-loaded copy, then systemd-boot's): only the
-  first runs.
+  first runs;
+- `output=quiet`: silent when in sync (GRUB and systemd-boot), one line when
+  not, hang-guard message still shown, report still complete.
 
 KVM's TSC writes jitter by 50–200 cycles, so the test build uses looser
 tolerances (±50-cycle target, 30 iterations); with a looser ±100 target,

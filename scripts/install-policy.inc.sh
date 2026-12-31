@@ -21,6 +21,28 @@ _tscsync_mokutil() {
 	fi
 }
 
+# TRUE if $1 is an options line set-mode.sh or install.sh writes (without
+# exit=success, which install.sh handles itself); anything else isn't ours.
+tscsync_mode_known() {
+	local re='^mode=(measure|sync)( (allow=any-cpu|layout=wide|pause=(key|[1-9][0-9]*)|color=off|output=quiet))*$'
+	[[ "$1" =~ $re ]]
+}
+
+# Echo the options line to install.
+# Args: old line (empty: none, or tscsync was off), reset (1: --measure),
+# quiet (on: --quiet, off: --no-quiet, empty: keep)
+tscsync_install_mode() {
+	local old=$1 reset=$2 quiet=$3 mode=mode=measure
+	if [ "$reset" = 0 ] && tscsync_mode_known "$old"; then
+		mode=$old
+	fi
+	case "$quiet" in
+	on) [[ " $mode " == *" output=quiet "* ]] || mode="$mode output=quiet" ;;
+	off) mode=${mode// output=quiet/} ;;
+	esac
+	printf '%s\n' "$mode"
+}
+
 # Evidence first (BootCurrent names rEFInd, LoaderInfo names systemd-boot),
 # then grub.cfg, then a rEFInd install on the ESP. Sets LOADER; may set ESP.
 # With TSCSYNC_ROOT set (tests), filesystem probes are rooted there.
