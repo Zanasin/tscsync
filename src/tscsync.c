@@ -37,6 +37,8 @@
  *   pause=N[s]    wait up to N seconds, at most 60 (optional trailing s);
  *                 any key continues; pause=0 means no pause
  *   color=off     disable console colors (colors are on by default)
+ *   output=quiet  print nothing when every AP ends in sync, one line when not;
+ *                 hang-guard messages and the saved report are unaffected
  *
  * Safety properties:
  *   - Never touches flash, NVRAM, or non-volatile EFI variables. The result
@@ -169,6 +171,7 @@ static UINTN report_len;
 /* Display options (from load options / ESP options file). */
 static BOOLEAN color_on = TRUE;
 static BOOLEAN layout_wide = FALSE;
+static BOOLEAN quiet = FALSE;	/* console only: the report is always complete */
 static INTN pause_secs = -1;	/* -1: none, 0: wait for key, >0: timed seconds */
 static UINTN console_cols = 160;
 static UINTN wide_col;		/* columns used on the current wide row */
@@ -221,16 +224,28 @@ static void report_put(const CHAR16 *s)
 	report[report_len] = 0;
 }
 
+/* Console output that output=quiet hides. */
+static void con_print(const CHAR16 *fmt, ...)
+{
+	va_list args;
+
+	if (quiet)
+		return;
+	va_start(args, fmt);
+	VPrint(fmt, args);
+	va_end(args);
+}
+
 static void set_fg(UINTN fg)
 {
-	if (!color_on || !ST || !ST->ConOut)
+	if (quiet || !color_on || !ST || !ST->ConOut)
 		return;
 	uefi_call_wrapper(ST->ConOut->SetAttribute, 2, ST->ConOut, fg | (con_attr & 0x70));
 }
 
 static void reset_fg(void)
 {
-	if (!color_on || !ST || !ST->ConOut)
+	if (quiet || !color_on || !ST || !ST->ConOut)
 		return;
 	uefi_call_wrapper(ST->ConOut->SetAttribute, 2, ST->ConOut, con_attr);
 }
@@ -240,7 +255,7 @@ static void wide_flush(void)
 {
 	if (!wide_col)
 		return;
-	Print(u"\n");
+	con_print(u"\n");
 	wide_col = 0;
 }
 
@@ -254,7 +269,7 @@ static void out(const CHAR16 *fmt, ...)
 	va_start(args, fmt);
 	UnicodeVSPrint(line, sizeof(line), fmt, args);
 	va_end(args);
-	Print(u"%s", line);
+	con_print(u"%s", line);
 	report_put(line);
 }
 
@@ -269,7 +284,7 @@ static void out_fg(UINTN fg, const CHAR16 *fmt, ...)
 	UnicodeVSPrint(line, sizeof(line), fmt, args);
 	va_end(args);
 	set_fg(fg);
-	Print(u"%s", line);
+	con_print(u"%s", line);
 	reset_fg();
 	report_put(line);
 }
@@ -638,16 +653,16 @@ static void print_status_suffix(BOOLEAN ok, BOOLEAN uncertain, const CHAR16 *not
 	const CHAR16 *word = status_word(ok, uncertain);
 
 	set_fg(status_fg(ok, uncertain));
-	Print(u"%s", word);
+	con_print(u"%s", word);
 	reset_fg();
 	report_put(word);
 	if (note && note[0]) {
-		Print(u" %s", note);
+		con_print(u" %s", note);
 		report_put(u" ");
 		report_put(note);
 	}
 	if (nl) {
-		Print(u"\n");
+		con_print(u"\n");
 		report_put(u"\n");
 	}
 }
@@ -675,7 +690,7 @@ static void print_line(UINTN idx, UINT64 apic_id, const CHAR16 *what, INT64 off0
 			      what, (UINT64)idx, apic_id, r->off, r->rtt, warp);
 
 	if (!layout_wide) {
-		Print(u"%s", head);
+		con_print(u"%s", head);
 		report_put(head);
 		print_status_suffix(ok, uncertain, note, TRUE);
 		return;
@@ -689,15 +704,15 @@ static void print_line(UINTN idx, UINT64 apic_id, const CHAR16 *what, INT64 off0
 	cell_len = StrLen(cell) + StrLen(st) + 1;	/* +1 trailing space */
 	if (wide_col && wide_col + cell_len > console_cols)
 		wide_flush();
-	Print(u"%s", cell);
+	con_print(u"%s", cell);
 	set_fg(status_fg(ok, uncertain));
-	Print(u"%s", st);
+	con_print(u"%s", st);
 	reset_fg();
-	Print(u" ");
+	con_print(u" ");
 	wide_col += cell_len;
 	if (note && note[0]) {
 		wide_flush();
-		Print(u"    note cpu %lu: %s\n", (UINT64)idx, note);
+		con_print(u"    note cpu %lu: %s\n", (UINT64)idx, note);
 	}
 	report_put(head);
 	report_put(st);
@@ -920,7 +935,7 @@ static BOOLEAN has_token(const CHAR16 *tok)
 }
 
 /*
- * layout=wide, color=off, pause=key, pause=N / pause=Ns.
+ * layout=wide, color=off, output=quiet, pause=key, pause=N / pause=Ns.
  * Duration wins over pause=key when both are present.
  */
 static void parse_display_opts(void)
@@ -931,6 +946,7 @@ static void parse_display_opts(void)
 
 	layout_wide = has_token(u"layout=wide");
 	color_on = !has_token(u"color=off");
+	quiet = has_token(u"output=quiet");
 	pause_secs = -1;
 	for (UINTN i = 0; s && i + 6 <= n; i++) {
 		UINTN j, val;
@@ -1481,6 +1497,13 @@ result:
 		out_fg(EFI_LIGHTRED,
 		       u"RESULT: some APs out of sync (Linux will fall back to HPET)\n");
 done:
+	if (quiet) {
+		quiet = FALSE;
+		if (bad)
+			Print(u"tscsync: CPU clocks may be out of sync; run tscsync-status\n");
+		else
+			pause_secs = -1;	/* nothing on screen to read */
+	}
 	save_report();
 	if (driver)
 		driver_mark_returned(li);

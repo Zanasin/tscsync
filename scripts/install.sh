@@ -6,6 +6,9 @@
 #
 # Usage: sudo scripts/install.sh [options]
 #   --measure                start in measure mode even when reinstalling
+#   --quiet                  print nothing at boot unless something needs
+#                            attention (output=quiet); kept when reinstalling
+#   --no-quiet               print the per-CPU results at boot again (default)
 #   --key FILE --cert FILE   Secure Boot signing key and certificate (PEM key,
 #                            PEM or DER cert) enrolled as a MOK or in db
 #   --no-sign                install unsigned (only if Secure Boot is off, or
@@ -39,7 +42,7 @@ cd "$SCRIPT_DIR/.."
 die() { echo "install.sh: $*" >&2; exit 1; }
 note() { echo "== $*"; }
 
-KEY= CERT= NOSIGN=0 ESP= GRUB_DIR= REFIND_DIR= LOADER= CUSTOM= RESET=0
+KEY= CERT= NOSIGN=0 ESP= GRUB_DIR= REFIND_DIR= LOADER= CUSTOM= RESET=0 QUIET=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--key) KEY=$2; shift 2 ;;
@@ -50,6 +53,8 @@ while [ $# -gt 0 ]; do
 	--grub-dir) GRUB_DIR=$2; shift 2 ;;
 	--refind-dir) REFIND_DIR=$2; shift 2 ;;
 	--measure) RESET=1; shift ;;
+	--quiet) QUIET=on; shift ;;
+	--no-quiet) QUIET=off; shift ;;
 	-h | --help) sed -n '3,/^[^#]/{/^#/p}' "$0"; exit 0 ;;
 	*) die "unknown option $1 (see --help)" ;;
 	esac
@@ -84,15 +89,6 @@ if [ -e /etc/tscsync.conf ]; then
 	OLD_EXIT=$(. /etc/tscsync.conf; [ -n "${STATE_DIR:-}" ] &&
 		grep -qw 'exit=success' "$STATE_DIR/options" 2>/dev/null && echo " exit=success" || true)
 fi
-MODE=mode=measure
-# Keep the mode and the options set-mode.sh writes (allow=any-cpu, layout=wide,
-# pause=key|N, color=off); anything else means the saved line isn't ours.
-MODE_RE='^mode=(measure|sync)( (allow=any-cpu|layout=wide|pause=(key|[1-9][0-9]*)|color=off))*$'
-if [ "$RESET" = 0 ] && [[ "$OLD_MODE" =~ $MODE_RE ]]; then
-	MODE=$OLD_MODE
-elif [ -n "${OLD_LOADER:-}" ] && [ "$RESET" = 0 ]; then
-	note "tscsync was off (set-mode off, or the hang guard); reinstalling in measure mode"
-fi
 
 # --- boot loader -------------------------------------------------------------
 EFIVARS=${TSCSYNC_EFIVARS:-/sys/firmware/efi/efivars}	# override only for tests
@@ -116,6 +112,16 @@ EFI_BIN=build/tscsync.efi
 if strings -el "$EFI_BIN" | grep -q 'TEST BUILD'; then
 	die "$EFI_BIN is the VM test build; rebuild with: make clean all"
 fi
+
+# --- mode --------------------------------------------------------------------
+# Keep the mode and the options set-mode.sh writes, unless --measure.
+KEPT=0
+if [ "$RESET" = 0 ] && tscsync_mode_known "$OLD_MODE"; then
+	KEPT=1
+elif [ -n "${OLD_LOADER:-}" ] && [ "$RESET" = 0 ]; then
+	note "tscsync was off (set-mode off, or the hang guard); reinstalling in measure mode"
+fi
+MODE=$(tscsync_install_mode "$OLD_MODE" "$RESET" "$QUIET")
 
 # --- EFI system partition --------------------------------------------------
 if [ -z "$ESP" ] && [ "$LOADER" = systemd-boot ] && command -v bootctl >/dev/null; then
@@ -323,7 +329,7 @@ else
 	echo "options: $(cat "$STATE_DIR/options")"
 fi
 
-if [ "$MODE" != mode=measure ]; then
+if [ "$KEPT" = 1 ] && [ "$OLD_MODE" != mode=measure ]; then
 	cat <<EOF
 
 Reinstalled, keeping the current mode: $MODE

@@ -73,7 +73,7 @@ boot_vm() {	# $1 = label, $2 = kvm (default) or tcg
 		-drive format=raw,file="$T/esp.img" \
 		-nographic -no-reboot -monitor none -serial stdio 2>&1 |
 		tr -d '\r' | sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' |
-		grep -E 'GRUB:|tscsync|Failed|not a driver|TEST BUILD|cpu:|processors:|survey|verify|AP pass|APs vs|moving BSP|bsp vs|cpu +[0-9]+ apic|ok, |RESULT|error|refused|skipped|disabling|qemu-system| ms\)|total|busy' || true
+		grep -E 'GRUB:|tscsync|Failed|not a driver|TEST BUILD|cpu:|processors:|survey|verify|AP pass|APs vs|moving BSP|bsp vs|cpu +[0-9]+ apic|ok, |RESULT|error|refused|skipped|disabling|out of sync|Press any key|qemu-system| ms\)|total|busy' || true
 	echo "(VM exit status: ${PIPESTATUS[0]})"
 }
 
@@ -196,6 +196,24 @@ echo "### 9c. boot 4: three boots in a row never reached Linux (expect skip + di
 boot_vm "systemd-boot guard: expect skip + disable (3 in a row)"
 state
 
+# --- output=quiet: silent when in sync, one line when not, guard still shown ---
+echo "### 9d. quiet, VM TSCs in sync (expect no tscsync output at all, returned1)"
+make_sdboot_disk "$W/build/tscsync-driver.efi" "mode=sync output=quiet"
+boot_vm "systemd-boot: quiet, in sync" kvm-pinned
+state
+echo "### 9e. quiet with a pause, in sync (expect no prompt either)"
+linux_booted
+set_options "mode=sync pause=5 output=quiet"
+boot_vm "systemd-boot: quiet + pause, in sync" kvm-pinned
+echo "### 9f. quiet, test driver leaves the APs out of sync (expect only the warning line, then the pause)"
+make_sdboot_disk "$W/build/tscsync-test-driver.efi" "mode=measure test=mixed pause=2 output=quiet"
+boot_vm "systemd-boot: quiet, out of sync" kvm-pinned
+echo "### 9g. quiet, hang guard (expect the disabling message)"
+make_sdboot_disk "$W/build/tscsync-driver.efi" "mode=sync output=quiet"
+put_state pending
+boot_vm "systemd-boot: quiet, guard"
+state
+
 # --- rEFInd-style loading: the UEFI shell's "load" starts a driver and reports
 # its status the way rEFInd does (rEFInd shows any error status in yellow).
 shell_boot() {	# $1 = label; startup.nsh must already be on the ESP
@@ -207,7 +225,7 @@ shell_boot() {	# $1 = label; startup.nsh must already be on the ESP
 		-drive if=pflash,format=raw,file="$T/vars.fd" -drive format=raw,file="$T/esp.img" \
 		-nographic -no-reboot -monitor none -serial stdio 2>&1 | tr -d '\r' |
 		sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' |
-		grep -aE "Image '|tscsync [0-9]|RESULT|disabling|Failed|not a driver" || true
+		grep -aE "Image '|DataSize|tscsync [0-9]|RESULT|disabling|Failed|not a driver" || true
 }
 
 make_shell_disk() {	# $1 = startup.nsh lines (\r\n-separated), $2 = options line
@@ -240,3 +258,8 @@ make_shell_disk 'load \\EFI\\refind\\drivers_x64\\tscsyncx64.efi\r\n\\EFI\\syste
 shell_boot "shell load, then systemd-boot"
 state
 
+echo "### 13. the saved report is as long with output=quiet as without (DataSize; expect about the same)"
+for o in "mode=measure" "mode=measure output=quiet"; do
+	make_shell_disk 'load \\EFI\\refind\\drivers_x64\\tscsyncx64.efi\r\ndmpstore TscSyncResult -guid 950a48f2-b67d-4798-a024-88b7bf386000\r\nreset -s\r\n' "$o"
+	shell_boot "shell load, report size, $o"
+done

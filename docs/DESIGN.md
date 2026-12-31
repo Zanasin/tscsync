@@ -181,6 +181,10 @@ measures it with the BSP's TSC, which tscsync moves forward.
   Linux stays plain text.
   Status tokens use light green / yellow / light red; phase headers cyan;
   informational asides light blue; the banner bright white.
+  `output=quiet` hides all of the above on the console: nothing is printed
+  (and `pause=` is skipped) when every AP ends in sync, and one line pointing
+  to `tscsync-status` when not, including `UNSURE`. Hang-guard messages are
+  still shown, and the report is unchanged.
 - Two copies in one boot: rEFInd chaining to systemd-boot, for example, would
   start the driver twice, and the second copy would find the first one's
   `pending` file and switch tscsync off. So before anything else, every copy

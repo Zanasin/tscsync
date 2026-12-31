@@ -6,6 +6,7 @@
 #          [--no-wide|--wide]
 #          [--no-pause|--pause=key|--pause=N[s]]
 #          [--color|--no-color]
+#          [--no-quiet|--quiet]
 #   --any-cpu         allow sync on CPUs outside the supported list (see README)
 #   --exit-success    driver returns EFI_SUCCESS (for rEFInd; default is ABORTED
 #                     for systemd-boot). Preserved across later set-mode calls
@@ -17,12 +18,14 @@
 #   --pause=N[s]      wait up to N seconds, 1-60 (optional trailing s); any
 #                     key continues
 #   --no-color        disable console colors (colors are on by default)
+#   --quiet           print nothing at boot when all CPUs are in sync, one line
+#                     when they may not be (tscsync-status has the full report)
 # Defaults are listed first in each optional group above; non-defaults are
 # preserved across later set-mode calls until cleared.
 set -euo pipefail
 
 usage() {
-	echo "usage: sudo $0 measure|sync|off [--any-cpu] [--no-exit-success|--exit-success] [--no-wide|--wide] [--no-pause|--pause=key|--pause=N[s]] [--color|--no-color]" >&2
+	echo "usage: sudo $0 measure|sync|off [--any-cpu] [--no-exit-success|--exit-success] [--no-wide|--wide] [--no-pause|--pause=key|--pause=N[s]] [--color|--no-color] [--no-quiet|--quiet]" >&2
 	exit 2
 }
 
@@ -41,6 +44,8 @@ pause_tok=
 clear_pause=
 color_tok=
 clear_color=
+quiet_tok=
+clear_quiet=
 case "${1:-}" in
 measure | sync | off) mode=$1 ;;
 *) usage ;;
@@ -67,6 +72,8 @@ for arg in "$@"; do
 		;;
 	--color) color_tok=; clear_color=1 ;;
 	--no-color) color_tok=" color=off"; clear_color= ;;
+	--no-quiet) quiet_tok=; clear_quiet=1 ;;
+	--quiet) quiet_tok=" output=quiet"; clear_quiet= ;;
 	*) usage ;;
 	esac
 done
@@ -100,7 +107,7 @@ elif [ -z "$exit_tok" ] && [ -z "$clear_exit" ] &&
 	exit_tok=" exit=success"
 fi
 
-# Preserve wide / pause / color=off unless cleared or newly set.
+# Preserve wide / pause / color=off / output=quiet unless cleared or newly set.
 if [ -z "$wide_tok" ] && [ -z "$clear_wide" ] && grep -qw 'layout=wide' <<<"$prev_line"; then
 	wide_tok=" layout=wide"
 fi
@@ -119,8 +126,11 @@ fi
 if [ -z "$color_tok" ] && [ -z "$clear_color" ] && grep -qw 'color=off' <<<"$prev_line"; then
 	color_tok=" color=off"
 fi
+if [ -z "$quiet_tok" ] && [ -z "$clear_quiet" ] && grep -qw 'output=quiet' <<<"$prev_line"; then
+	quiet_tok=" output=quiet"
+fi
 
-opts_line="mode=${mode}${extra}${exit_tok}${wide_tok}${pause_tok}${color_tok}"
+opts_line="mode=${mode}${extra}${exit_tok}${wide_tok}${pause_tok}${color_tok}${quiet_tok}"
 
 if [ "${LOADER:-grub}" != grub ]; then
 	# The driver reads these files on the ESP (see src/tscsync.c, sdboot_setup).
